@@ -1,36 +1,56 @@
 PROGRAM MotorCycle
 VAR
-    startButton   : BOOL := FALSE;
-    stopButton    : BOOL := FALSE;
-    prevStart     : BOOL := FALSE;
-    processActive : BOOL := FALSE;
-    motorRunning  : BOOL := FALSE;
-    signalLamp    : BOOL := FALSE;
-    startDelay    : TON1s;
-    runTimer      : TON1s;
-    blinkTimer    : TON100ms;
+    (* Вхідні сигнали *)
+    startButton     : BOOL := FALSE;
+    stopButton      : BOOL := FALSE;
+    (* Вихідні сигнали *)
+    motorRunning    : BOOL := FALSE;
+    signalLamp      : BOOL := FALSE;
+    (* Внутрішні стани *)
+    processActive   : BOOL := FALSE;   (* Цикл активний *)
+    startButtonPrev : BOOL := FALSE;   (* Попередній стан кнопки Пуск *)
+    blinkPrevQ      : BOOL := FALSE;   (* Попередній стан blinkTimer.Q *)
+    (* Таймери (функціональні блоки IEC 61131-3) *)
+    startDelay      : TON1s;
+    runTimer        : TON1s;
+    blinkTimer      : TON100ms;
 END_VAR
 
-(* Стоп має пріоритет. Пуск спрацьовує лише за переднім фронтом. *)
-IF stopButton THEN
-    processActive := FALSE;
-ELSIF startButton AND NOT prevStart THEN
+(* ========================================================= *)
+(* Таймери та часові алгоритми                               *)
+(* ========================================================= *)
+IF startButton AND NOT startButtonPrev AND NOT processActive THEN
     processActive := TRUE;
 END_IF;
-prevStart := startButton;
+startButtonPrev := startButton;
 
+(* Stop the cycle *)
+IF stopButton THEN
+    processActive := FALSE;
+    motorRunning := FALSE;
+    signalLamp := FALSE;
+END_IF;
+
+(* Start delay: 3 seconds *)
 startDelay(processActive, 3);
-runTimer(processActive AND startDelay.Q, 10);
+
+(* Run duration: 10 seconds after the start delay *)
+runTimer(startDelay.Q, 10);
+
+(* End the cycle after the 10-second run period *)
 IF runTimer.Q THEN
     processActive := FALSE;
 END_IF;
 
-motorRunning := processActive AND startDelay.Q;
+(* Run the motor after the start delay *)
+motorRunning := processActive AND startDelay.Q AND NOT runTimer.Q;
 
-(* 5 одиниць по 100 мс дають 0,5 с між перемиканнями. *)
+(* Toggle the lamp every 500 ms *)
 blinkTimer(processActive AND NOT blinkTimer.Q, 5);
 IF NOT processActive THEN
     signalLamp := FALSE;
-ELSIF blinkTimer.Q THEN
+    blinkPrevQ := FALSE;
+ELSIF blinkTimer.Q AND NOT blinkPrevQ THEN
     signalLamp := NOT signalLamp;
 END_IF;
+blinkPrevQ := blinkTimer.Q;
